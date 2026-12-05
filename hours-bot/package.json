@@ -1,0 +1,16 @@
+{
+  "name": "hours-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "דיווח שעות יומי לפריוריטי דרך וואטסאפ (Kapso + GitHub Actions)",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@kapso/whatsapp-cloud-api": "^0.4.0",
+    "playwright": "^1.49.0"
+  }
+}
