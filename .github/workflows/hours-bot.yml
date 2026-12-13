@@ -1,28 +1,24 @@
-name: דיווח שעות יומי
+name: דיווח שעות יומי (וואטסאפ)
 
+# הענן רק שואל וקולט תשובות. המילוי בפריוריטי נעשה מהמחשב שלך (hours-bot/src/local.js),
+# כי האתר של פריוריטי בחברה חוסם גישה משרתים בענן.
 on:
   schedule:
-    # GitHub מריץ לפי UTC. הריצות מכסות 19:00–00:00 בשעון ישראל גם בחורף (UTC+2)
-    # וגם בקיץ (UTC+3); הקוד עצמו בודק את השעה בישראל ויוצא אם זה לא הזמן.
-    # ימים 0-4 = ראשון–חמישי. דקה 7 כדי להימנע מהעומס של :00 ב-GitHub.
+    # GitHub מריץ לפי UTC. הריצות מכסות 19:00–00:00 בשעון ישראל, בחורף ובקיץ;
+    # הקוד בודק את השעה בישראל ויוצא אם זה לא הזמן. 0-4 = ראשון–חמישי.
     - cron: '7 16-22 * * 0-4'
   workflow_dispatch:
     inputs:
       mode:
-        description: 'run = רגיל | ask = שלח שאלה עכשיו | calibrate = צילומי מסך מפריוריטי'
+        description: 'run = רגיל | ask = שלח שאלה עכשיו'
         default: run
         type: choice
-        options: [run, ask, calibrate]
+        options: [run, ask]
       force:
         description: 'להריץ גם מחוץ לשעות (לבדיקה)'
         type: boolean
         default: false
-      dry_run:
-        description: 'למלא בלי לשמור (ניסיון)'
-        type: boolean
-        default: false
 
-# לא מריצים שתי ריצות במקביל, כדי שלא יימלא דיווח פעמיים
 concurrency:
   group: hours-bot
   cancel-in-progress: false
@@ -31,40 +27,23 @@ permissions:
   contents: read
 
 jobs:
-  report:
+  whatsapp:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     defaults:
       run:
         working-directory: hours-bot
     env:
       MODE: ${{ inputs.mode || 'run' }}
       FORCE: ${{ inputs.force || 'false' }}
-      DRY_RUN: ${{ inputs.dry_run || vars.DRY_RUN || 'false' }}
-      # סודות (Settings → Secrets and variables → Actions → Secrets)
       KAPSO_API_KEY: ${{ secrets.KAPSO_API_KEY }}
-      PRIORITY_USER: ${{ secrets.PRIORITY_USER }}
-      PRIORITY_PASSWORD: ${{ secrets.PRIORITY_PASSWORD }}
       MY_PHONE: ${{ secrets.MY_PHONE }}
-      # הגדרות (Settings → Secrets and variables → Actions → Variables)
       KAPSO_PHONE_NUMBER_ID: ${{ vars.KAPSO_PHONE_NUMBER_ID }}
       KAPSO_TEMPLATE_NAME: ${{ vars.KAPSO_TEMPLATE_NAME }}
       KAPSO_TEMPLATE_LANG: ${{ vars.KAPSO_TEMPLATE_LANG }}
       KAPSO_TEMPLATE_PARAMS: ${{ vars.KAPSO_TEMPLATE_PARAMS }}
       ORDER_NUMBER: ${{ vars.ORDER_NUMBER }}
       DEFAULT_LOCATION: ${{ vars.DEFAULT_LOCATION }}
-      PRIORITY_URL: ${{ vars.PRIORITY_URL }}
-      PRIORITY_COMPANY: ${{ vars.PRIORITY_COMPANY }}
-      PRIORITY_FORM: ${{ vars.PRIORITY_FORM }}
-      PRIORITY_DATE_FORMAT: ${{ vars.PRIORITY_DATE_FORMAT }}
-      PRIORITY_COL_DATE: ${{ vars.PRIORITY_COL_DATE }}
-      PRIORITY_COL_FROM: ${{ vars.PRIORITY_COL_FROM }}
-      PRIORITY_COL_TO: ${{ vars.PRIORITY_COL_TO }}
-      PRIORITY_COL_TOTAL: ${{ vars.PRIORITY_COL_TOTAL }}
-      PRIORITY_COL_ORDER: ${{ vars.PRIORITY_COL_ORDER }}
-      PRIORITY_COL_LOCATION: ${{ vars.PRIORITY_COL_LOCATION }}
-      PRIORITY_LOCATION_HOME: ${{ vars.PRIORITY_LOCATION_HOME }}
-      PRIORITY_LOCATION_OFFICE: ${{ vars.PRIORITY_LOCATION_OFFICE }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -72,7 +51,8 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: hours-bot/package-lock.json
-      - run: npm ci
-      # הדפדפן מותקן תמיד, אבל זה לוקח כ-30 שניות; ברוב הריצות הוא לא נדרש
-      - run: npx playwright install --with-deps chromium
-      - run: npm start
+      # הענן לא צריך דפדפן
+      - run: npm ci --omit=optional
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - run: npm run cloud

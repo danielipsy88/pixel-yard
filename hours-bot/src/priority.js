@@ -1,191 +1,258 @@
-// מילוי דיווח שעות בפריוריטי Web באמצעות דפדפן אוטומטי (Playwright).
+// מילוי דיווח שעות בפריוריטי Web, במסך "משטח דווח שעות לפרוייקט".
+// רץ על המחשב שלך (לא בענן), עם הדפדפן שמותקן אצלך ופרופיל קבוע משלו.
 //
-// ⚠️ זה החלק השביר במערכת: הוא תלוי באיך שהמסך שלך נראה. כל השמות (שם המסך,
-// כותרות השדות) מוגדרים במשתני סביבה, ויש מצב "כיול" ששולח לך צילומי מסך
-// לוואטסאפ בכל שלב, כדי לכוונן בלי מחשב.
+// במסך יש שתי טבלאות:
+//   למעלה – שורה לכל תאריך. בוחרים את השורה של היום.
+//   למטה  – "דווח שעות לפרוייקט". מוסיפים שורה: משעה, עד שעה, הזמנה, מקום ביצוע העבודה.
+//
+// הקוד מאתר עמודות לפי הכותרת שלהן ולוחץ על התא שמתחתיה, כך שהוא לא תלוי
+// במבנה הפנימי של הדף. אם משהו לא מסתדר, הרץ "npm run calibrate" ושלח את הצילומים.
+import fs from 'node:fs';
+import path from 'node:path';
 import { chromium } from 'playwright';
 import { formatDate } from './time.js';
 
 const STEP_TIMEOUT = 30_000;
-
-function xpathText(text) {
-  // מחרוזת XPath בטוחה גם לטקסט עם גרשיים
-  if (!text.includes("'")) return `'${text}'`;
-  return `concat('${text.split("'").join(`', "'", '`)}')`;
-}
+const DEBUG_DIR = 'debug';
 
 export class PriorityBot {
-  constructor(cfg, { onScreenshot } = {}) {
+  constructor(cfg) {
     this.cfg = cfg;
-    this.onScreenshot = onScreenshot || (async () => {});
     this.shots = [];
   }
 
   async start() {
-    this.browser = await chromium.launch(
-      process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {},
-    );
-    this.context = await this.browser.newContext({
+    const opts = {
+      headless: this.cfg.headless,
       locale: 'he-IL',
       timezoneId: 'Asia/Jerusalem',
-      viewport: { width: 1440, height: 900 },
-    });
-    this.page = await this.context.newPage();
+      viewport: { width: 1500, height: 950 },
+      ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
+    };
+    try {
+      this.context = await chromium.launchPersistentContext(this.cfg.profileDir, {
+        ...opts, ...(this.cfg.channel ? { channel: this.cfg.channel } : {}),
+      });
+    } catch (err) {
+      if (!this.cfg.channel) throw err;
+      // אין Chrome/Edge מותקן – משתמשים בדפדפן של Playwright
+      this.context = await chromium.launchPersistentContext(this.cfg.profileDir, opts);
+    }
+    this.page = this.context.pages()[0] || await this.context.newPage();
     this.page.setDefaultTimeout(STEP_TIMEOUT);
   }
 
   async stop() {
-    await this.browser?.close();
+    await this.context?.close();
   }
 
   async shot(label) {
-    const buf = await this.page.screenshot({ fullPage: false });
-    this.shots.push({ label, buf });
+    fs.mkdirSync(DEBUG_DIR, { recursive: true });
+    const file = path.join(DEBUG_DIR, `${Date.now()}-${label.replace(/[^\p{L}\d]+/gu, '_')}.png`);
+    const buf = await this.page.screenshot({ path: file });
+    this.shots.push({ label, buf, file });
     return buf;
+  }
+
+  async settle(ms = 800) {
+    await this.page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+    await this.page.waitForTimeout(ms);
   }
 
   // ---------- כניסה ----------
   async login() {
     const { page } = this;
     await page.goto(this.cfg.url, { waitUntil: 'domcontentloaded' });
-    const pass = page.locator('input[type="password"]').first();
-    await pass.waitFor({ state: 'visible' });
-    // שדה שם המשתמש = שדה הטקסט הגלוי הראשון לפני שדה הסיסמה
-    const user = page.locator('input:not([type="password"]):not([type="hidden"]):not([type="checkbox"])').first();
-    await user.fill(this.cfg.username);
-    await pass.fill(this.cfg.password);
-    await pass.press('Enter');
+    await this.settle(1500);
 
-    // מחכים שמסך הכניסה ייעלם
-    await page.waitForFunction(() => !document.querySelector('input[type="password"]'), null, { timeout: 60_000 })
-      .catch(async () => {
-        throw new Error('הכניסה לפריוריטי לא הצליחה (סיסמה שגויה, אימות דו-שלבי או מסך כניסה לא מוכר)');
-      });
-    await page.waitForLoadState('networkidle').catch(() => {});
-
-    if (this.cfg.company) await this.chooseCompany(this.cfg.company);
-  }
-
-  async chooseCompany(company) {
-    const el = this.page.getByText(company, { exact: true }).first();
-    if (await el.isVisible().catch(() => false)) {
-      await el.click();
-      await this.page.waitForLoadState('networkidle').catch(() => {});
+    if (await page.getByText(/you have been blocked/i).isVisible().catch(() => false)) {
+      throw new Error('Cloudflare של החברה חסם את הגישה גם מהמחשב הזה');
     }
+
+    const pass = page.locator('input[type="password"]').first();
+    const loggedIn = page.getByPlaceholder(/חיפוש לקוחות/).first();
+    await Promise.race([
+      pass.waitFor({ state: 'visible', timeout: 45_000 }),
+      loggedIn.waitFor({ state: 'visible', timeout: 45_000 }),
+    ]).catch(() => {});
+
+    if (await pass.isVisible().catch(() => false)) {
+      const user = page.locator('input:not([type="password"]):not([type="hidden"]):not([type="checkbox"])').first();
+      await user.fill(this.cfg.username);
+      await pass.fill(this.cfg.password);
+      await pass.press('Enter');
+    }
+
+    await loggedIn.waitFor({ state: 'visible', timeout: 90_000 }).catch(() => {
+      throw new Error('הכניסה לפריוריטי לא הצליחה (סיסמה שגויה, אימות דו-שלבי או מסך לא מוכר)');
+    });
+    await this.settle();
   }
 
   // ---------- פתיחת המסך ----------
   async openForm() {
     const { page } = this;
     const name = this.cfg.formName;
-    // בפריוריטי Web יש שדה חיפוש בתפריט. מנסים כמה מועמדים נפוצים.
-    const candidates = [
-      page.getByPlaceholder(/חיפוש|חפש|Search/i).first(),
-      page.locator('input[type="search"]').first(),
-    ];
-    let search = null;
-    for (const c of candidates) {
-      if (await c.isVisible().catch(() => false)) { search = c; break; }
+    // במסך הבית יש קיצור / "בשימוש לאחרונה" עם שם המסך
+    const shortcut = page.getByText(name, { exact: true }).first();
+    if (await shortcut.isVisible().catch(() => false)) {
+      await shortcut.click();
+    } else {
+      const search = page.getByPlaceholder(/חיפוש לקוחות/).first();
+      await search.fill(name);
+      await this.settle(1500);
+      await page.getByText(name, { exact: true }).last().click();
     }
-    if (!search) throw new Error('לא מצאתי את שדה החיפוש בתפריט של פריוריטי');
-    await search.fill(name);
-    await page.waitForTimeout(1500);
-    const hit = page.getByText(name, { exact: true });
-    // התוצאה הראשונה שאינה שדה החיפוש עצמו
-    await hit.last().click();
-    await page.waitForLoadState('networkidle').catch(() => {});
-    await page.waitForTimeout(2500);
+    // המסך נפתח כשהכותרת של הטבלה התחתונה מופיעה
+    await page.getByText('דווח שעות לפרוייקט', { exact: true }).first()
+      .waitFor({ state: 'visible', timeout: 60_000 })
+      .catch(() => { throw new Error(`המסך "${name}" לא נפתח`); });
+    await this.settle(1500);
   }
 
-  // ---------- מילוי שדות ----------
-  /** מאתר שדה קלט לפי הכותרת שלו במסך. */
-  fieldByLabel(label) {
-    const t = xpathText(label);
-    return this.page.locator(
-      `xpath=(//*[normalize-space(text())=${t}]/following::input[not(@type="hidden")][1]` +
-      ` | //input[@aria-label=${t} or @title=${t}])[1]`,
-    );
+  // ---------- טבלה עליונה: בחירת התאריך ----------
+  async selectDate(isoDate) {
+    const { page } = this;
+    const d = formatDate(isoDate, this.cfg.dateFormat);
+    const cell = page.getByText(d, { exact: true }).first();
+    if (await cell.isVisible().catch(() => false)) {
+      await cell.click();
+    } else {
+      // התא הפעיל מוצג כשדה קלט ולא כטקסט
+      const input = page.locator(`input[value="${d}"]`).first();
+      if (!(await input.isVisible().catch(() => false))) {
+        throw new Error(`לא מצאתי בטבלה העליונה שורה לתאריך ${d} (אולי הוא מחוץ לחודש שמוצג)`);
+      }
+      await input.click();
+    }
+    await this.settle(1500);
   }
 
-  async fill(label, value) {
-    if (!label || value === undefined || value === null || value === '') return;
-    const input = this.fieldByLabel(label);
-    await input.waitFor({ state: 'visible' }).catch(() => {
-      throw new Error(`לא מצאתי במסך את השדה "${label}"`);
-    });
-    await input.click();
-    await input.fill('');
-    await input.type(String(value), { delay: 30 });
-    await input.press('Tab'); // פריוריטי מאמת שדה כשיוצאים ממנו
-    await this.page.waitForTimeout(700);
-    await this.throwIfPriorityError(`שדה "${label}"`);
+  // ---------- טבלה תחתונה ----------
+  /** מיקום הכותרת של עמודה בטבלה התחתונה (מתחת לכותרת "דווח שעות לפרוייקט"). */
+  async columnHeader(label) {
+    const tab = await this.page.getByText('דווח שעות לפרוייקט', { exact: true }).first().boundingBox();
+    const all = this.page.getByText(label, { exact: true });
+    const n = await all.count();
+    for (let i = 0; i < n; i++) {
+      const box = await all.nth(i).boundingBox();
+      if (box && tab && box.y > tab.y) return box;
+    }
+    throw new Error(`לא מצאתי בטבלה התחתונה את העמודה "${label}"`);
   }
 
-  /** פריוריטי מציג שגיאות בחלון קופץ. אם יש כזה – זורקים שגיאה עם הטקסט שלו. */
+  /** קורא את הטקסט שבתא שנמצא בנקודה (x,y) על המסך. */
+  async textAt(x, y) {
+    return this.page.evaluate(([px, py]) => {
+      const el = document.elementFromPoint(px, py);
+      if (!el) return null;
+      const input = el.closest('input,textarea') || el.querySelector?.('input,textarea');
+      return ((input && input.value) || el.innerText || '').trim();
+    }, [x, y]);
+  }
+
+  /** כל השורות בטבלה התחתונה, לפי עמודת "משעה": [{ y, text }]. השורה הריקה הראשונה מסיימת. */
+  async lowerRows() {
+    const fromHdr = await this.columnHeader(this.cfg.columns.from);
+    const x = fromHdr.x + fromHdr.width / 2;
+    const rows = await this.page.evaluate(([px, startY]) => {
+      const out = [];
+      let y = startY;
+      for (let i = 0; i < 40 && y < window.innerHeight - 5; i++) {
+        const el = document.elementFromPoint(px, y);
+        if (!el) break;
+        const cell = el.closest('td,[role="gridcell"],[role="cell"]') || el;
+        const r = cell.getBoundingClientRect();
+        const input = cell.querySelector?.('input,textarea') || el.closest('input,textarea');
+        const text = ((input && input.value) || cell.innerText || '').trim();
+        const h = Math.max(r.height, 12);
+        out.push({ y: r.top + h / 2, text });
+        if (!text) break;
+        y = r.top + h + 2;
+      }
+      return out;
+    }, [x, fromHdr.y + fromHdr.height + 4]);
+    return { x, rows };
+  }
+
   async throwIfPriorityError(context) {
     const dialog = this.page.locator('[role="alertdialog"], [role="dialog"]').filter({ hasText: /.+/ }).last();
     if (await dialog.isVisible().catch(() => false)) {
       const text = (await dialog.innerText().catch(() => '')).trim().slice(0, 300);
-      if (/שגיאה|error|לא תקין|חובה|אינו קיים|לא קיים/i.test(text)) {
-        throw new Error(`פריוריטי החזיר שגיאה (${context}): ${text}`);
-      }
+      if (text) throw new Error(`פריוריטי הציג הודעה (${context}): ${text}`);
     }
   }
 
-  async newRecord() {
-    // פריוריטי Web: רשומה חדשה. מנסים כפתור, ואם אין – קיצור מקלדת.
-    const btn = this.page.locator('[title*="רשומה חדשה"], [title*="New Record"], [aria-label*="רשומה חדשה"]').first();
-    if (await btn.isVisible().catch(() => false)) await btn.click();
-    else await this.page.keyboard.press('F6');
-    await this.page.waitForTimeout(1000);
-  }
-
-  async save() {
-    const btn = this.page.locator('[title*="שמירה"], [title*="שמור"], [title*="Save"], [aria-label*="שמור"]').first();
-    if (await btn.isVisible().catch(() => false)) await btn.click();
-    else await this.page.keyboard.press('Control+S');
-    await this.page.waitForTimeout(2000);
-    await this.throwIfPriorityError('שמירה');
+  async typeInto(label, y, value) {
+    const hdr = await this.columnHeader(label);
+    await this.page.mouse.click(hdr.x + hdr.width / 2, y);
+    await this.page.waitForTimeout(400);
+    await this.page.keyboard.press('Control+A');
+    await this.page.keyboard.type(String(value), { delay: 40 });
+    await this.page.keyboard.press('Tab'); // פריוריטי מאמת את השדה ביציאה ממנו
+    await this.settle(900);
+    await this.throwIfPriorityError(`עמודה "${label}"`);
   }
 
   /**
-   * ממלא את כל השורות של יום אחד.
-   * @param {string} isoDate
-   * @param {Array} entries
-   * @param {string} order
-   * @param {{dryRun?: boolean}} opts
+   * ממלא יום אחד.
+   * מחזיר 'filled' | 'already' (כבר היו שורות לאותו יום – לא נוגעים, כדי לא ליצור כפילויות).
    */
-  async report(isoDate, entries, order, { dryRun = false } = {}) {
+  async reportDay(isoDate, entries, order, { dryRun = false } = {}) {
     const c = this.cfg.columns;
-    for (const e of entries) {
-      await this.newRecord();
-      await this.fill(c.date, formatDate(isoDate, this.cfg.dateFormat));
-      await this.fill(c.order, order);
-      if (e.from) {
-        await this.fill(c.from, e.from);
-        await this.fill(c.to, e.to);
-      } else {
-        await this.fill(c.total, e.total);
-      }
-      await this.fill(c.location, this.cfg.locationValues[e.location]);
-      if (dryRun) {
-        await this.shot('מצב ניסיון: השדות מולאו ולא נשמרו');
-      } else {
-        await this.save();
-      }
+    await this.selectDate(isoDate);
+
+    const before = await this.lowerRows();
+    const existing = before.rows.filter((r) => r.text);
+    if (existing.length > 0) {
+      await this.shot(`כבר קיים דיווח ${isoDate}`);
+      return 'already';
     }
-    await this.shot(dryRun ? 'מצב ניסיון – לא נשמר' : 'אחרי השמירה');
+
+    for (const e of entries) {
+      if (!e.from) throw new Error('במסך הזה צריך שעת התחלה ושעת סיום, לא סה"כ שעות');
+      const { rows } = await this.lowerRows();
+      const target = rows.find((r) => !r.text);
+      if (!target) throw new Error('לא מצאתי שורה ריקה בטבלה התחתונה');
+
+      if (dryRun) {
+        await this.page.mouse.move(before.x, target.y);
+        await this.shot(`ניסיון ${isoDate} - כאן הייתי ממלא`);
+        continue;
+      }
+      await this.typeInto(c.from, target.y, e.from);
+      await this.typeInto(c.to, target.y, e.to);
+      await this.typeInto(c.order, target.y, order);
+      await this.typeInto(c.location, target.y, this.cfg.locationValues[e.location]);
+      // שמירה: יציאה מהשורה שומרת אותה בפריוריטי. לוחצים שוב על התאריך בטבלה העליונה.
+      await this.selectDate(isoDate);
+      await this.throwIfPriorityError('שמירה');
+    }
+
+    if (!dryRun) {
+      const after = await this.lowerRows();
+      const saved = after.rows.filter((r) => r.text);
+      if (saved.length < entries.length) {
+        throw new Error('אחרי המילוי לא רואים את השורות בטבלה. ייתכן שהשמירה לא עברה');
+      }
+      await this.shot(`מולא ${isoDate}`);
+    }
+    return 'filled';
   }
 
-  /** מצב כיול: נכנס, פותח את המסך ומצלם כל שלב. לא ממלא ולא שומר. */
-  async calibrate() {
-    await this.page.goto(this.cfg.url, { waitUntil: 'domcontentloaded' });
-    await this.shot('1. מסך הכניסה');
+  /** כיול: נכנס, פותח את המסך, שומר צילומים ואת ה-HTML לתיקייה debug. לא ממלא כלום. */
+  async calibrate(sampleIso) {
     await this.login();
-    await this.shot('2. אחרי הכניסה');
+    await this.shot('1 אחרי הכניסה');
     await this.openForm();
-    await this.shot(`3. המסך "${this.cfg.formName}"`);
-    const labels = await this.page.locator('label, th, [role="columnheader"]').allInnerTexts().catch(() => []);
-    return [...new Set(labels.map((s) => s.trim()).filter(Boolean))].slice(0, 60);
+    await this.shot('2 המסך');
+    if (sampleIso) {
+      await this.selectDate(sampleIso).catch(() => {});
+      await this.shot('3 אחרי בחירת תאריך');
+      const { rows } = await this.lowerRows().catch(() => ({ rows: [] }));
+      console.log('שורות בטבלה התחתונה:', rows);
+    }
+    fs.writeFileSync(path.join(DEBUG_DIR, 'page.html'), await this.page.content());
+    return this.shots.map((s) => s.file);
   }
 }
