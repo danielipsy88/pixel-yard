@@ -8,6 +8,47 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TEX = os.path.join(HERE, "tex"); OUT = os.path.join(HERE, "out")
 SHOT = sys.argv[1] if len(sys.argv) > 1 else "all"
 QUAL = sys.argv[2] if len(sys.argv) > 2 else "preview"
+
+THEME = sys.argv[3] if len(sys.argv) > 3 else "emerald"
+THEMES = {
+  "emerald":  dict(felt=(0.004,0.032,0.015), leather=(0.016,0.010,0.007), lrough=0.38, lcoat=0.35,
+                   wood=((0.035,0.013,0.006),(0.09,0.038,0.017)), metal=(0.95,0.66,0.30), mrough=0.22,
+                   carpet=(0.014,0.004,0.005), wall=(0.022,0.006,0.007), lamp=(1.0,0.80,0.60),
+                   bokeh=[(1.0,0.62,0.30),(1.0,0.62,0.30),(0.95,0.80,0.45),(1.0,0.18,0.10)],
+                   strip=(1.0,0.55,0.15), strip_on=1.2, rim=(1.0,0.72,0.42),
+                   back=((84,16,30),(104,26,40),(196,152,78))),
+  "midnight": dict(felt=(0.003,0.010,0.045), leather=(0.005,0.007,0.013), lrough=0.32, lcoat=0.45,
+                   wood=((0.010,0.009,0.009),(0.028,0.024,0.022)), metal=(0.80,0.82,0.86), mrough=0.16,
+                   carpet=(0.003,0.005,0.014), wall=(0.005,0.007,0.018), lamp=(0.86,0.90,1.0),
+                   bokeh=[(0.55,0.70,1.0),(0.85,0.90,1.0),(0.30,0.50,1.0),(1.0,0.75,0.5)],
+                   strip=(0.30,0.60,1.0), strip_on=2.0, rim=(0.60,0.75,1.0),
+                   back=((16,24,56),(28,38,78),(190,196,212))),
+  "bordeaux": dict(felt=(0.038,0.003,0.008), leather=(0.11,0.038,0.013), lrough=0.45, lcoat=0.25,
+                   wood=((0.05,0.012,0.006),(0.13,0.035,0.016)), metal=(0.95,0.60,0.47), mrough=0.22,
+                   carpet=(0.007,0.004,0.003), wall=(0.016,0.009,0.005), lamp=(1.0,0.76,0.55),
+                   bokeh=[(1.0,0.55,0.30),(1.0,0.30,0.18),(1.0,0.70,0.45),(1.0,0.15,0.12)],
+                   strip=(1.0,0.28,0.20), strip_on=1.2, rim=(1.0,0.60,0.40),
+                   back=((20,50,34),(30,66,46),(214,150,120))),
+  "onyx":     dict(felt=(0.0055,0.0055,0.006), leather=(0.007,0.007,0.007), lrough=0.30, lcoat=0.5,
+                   wood=((0.005,0.005,0.005),(0.012,0.011,0.010)), metal=(0.86,0.60,0.26), mrough=0.30,
+                   carpet=(0.006,0.005,0.004), wall=(0.010,0.009,0.008), lamp=(1.0,0.78,0.55),
+                   bokeh=[(1.0,0.60,0.25),(1.0,0.70,0.35),(1.0,0.50,0.20),(1.0,0.80,0.50)],
+                   strip=(1.0,0.60,0.20), strip_on=1.5, rim=(1.0,0.70,0.38),
+                   back=((14,14,16),(26,26,28),(200,150,70))),
+  "royal":    dict(felt=(0.004,0.016,0.085), leather=(0.17,0.008,0.012), lrough=0.30, lcoat=0.6,
+                   wood=((0.09,0.045,0.018),(0.19,0.10,0.04)), metal=(1.0,0.72,0.28), mrough=0.14,
+                   carpet=(0.06,0.004,0.006), wall=(0.018,0.007,0.028), lamp=(1.0,0.86,0.70),
+                   bokeh=[(1.0,0.80,0.40),(1.0,0.90,0.70),(1.0,0.70,0.30),(0.9,0.85,1.0)],
+                   strip=(1.0,0.75,0.30), strip_on=2.0, rim=(1.0,0.80,0.50),
+                   back=((150,18,30),(170,36,46),(230,180,80))),
+  "neon":     dict(felt=(0.010,0.002,0.032), trim_emit=(0.1,0.85,1.0), leather=(0.62,0.62,0.66), lrough=0.25, lcoat=0.8,
+                   wood=((0.004,0.004,0.005),(0.008,0.008,0.010)), metal=(0.92,0.92,0.95), mrough=0.08,
+                   carpet=(0.004,0.003,0.010), wall=(0.006,0.003,0.012), lamp=(0.90,0.86,1.0),
+                   bokeh=[(1.0,0.10,0.70),(0.10,0.80,1.0),(0.60,0.20,1.0),(1.0,0.10,0.70)],
+                   strip=(1.0,0.08,0.65), strip_on=10.0, rim=(0.25,0.80,1.0),
+                   back=((16,10,28),(32,20,54),(60,220,255))),
+}
+T = THEMES[THEME]
 random.seed(7)
 
 addon_utils.enable("cycles", default_set=True)
@@ -113,17 +154,17 @@ def look(o, target):
 
 # ---------------------------------------------------------------- materials
 M = {}
-M["felt"] = add_bump(mat("felt", (0.004, 0.032, 0.015), rough=0.95, sheen=0.0,
+M["felt"] = add_bump(mat("felt", T["felt"], rough=0.95, sheen=0.0,
                          sheen_tint=(0.2, 0.55, 0.3)), 900, 0.12, 0.0004)
-M["leather"] = add_bump(mat("leather", (0.016, 0.010, 0.007), rough=0.38, coat=0.35,
+M["leather"] = add_bump(mat("leather", T["leather"], rough=T["lrough"], coat=T["lcoat"],
                             coat_rough=0.18), 260, 0.18, 0.0006, kind="VORONOI")
 M["wood"] = mat("wood", (0.07, 0.028, 0.012), rough=0.35, coat=1.0, coat_rough=0.02)
-M["gold"] = mat("gold", (0.95, 0.66, 0.30), rough=0.22, metal=1.0)
-M["goldprint"] = mat("goldprint", (0.85, 0.60, 0.28), rough=0.45, metal=0.85)
+M["gold"] = mat("gold", T["metal"], rough=T["mrough"], metal=1.0, emit=T.get("trim_emit"), estr=12 if T.get("trim_emit") else 0)
+M["goldprint"] = mat("goldprint", tuple(c * 0.9 for c in T["metal"]), rough=0.45, metal=0.85)
 M["apron"] = mat("apron", (0.012, 0.010, 0.009), rough=0.6)
-M["carpet"] = add_bump(mat("carpet", (0.014, 0.004, 0.005), rough=1.0, sheen=0.4), 120, 0.3, 0.002)
+M["carpet"] = add_bump(mat("carpet", T["carpet"], rough=1.0, sheen=0.4), 120, 0.3, 0.002)
 M["hood"] = mat("hood", (0.01, 0.01, 0.012), rough=0.3, metal=0.6, coat=0.6)
-M["diffuser"] = emission_mat("diffuser", (1.0, 0.82, 0.62), 1.5)
+M["diffuser"] = emission_mat("diffuser", T["lamp"], 1.5)
 M["edge"] = mat("cardedge", (0.85, 0.82, 0.76), rough=0.5)
 
 # wood grain via wave texture
@@ -131,8 +172,8 @@ nt = M["wood"].node_tree
 w = nt.nodes.new("ShaderNodeTexWave"); w.inputs["Scale"].default_value = 40
 w.inputs["Distortion"].default_value = 6; w.inputs["Detail"].default_value = 4
 cr = nt.nodes.new("ShaderNodeValToRGB")
-cr.color_ramp.elements[0].color = (0.035, 0.013, 0.006, 1)
-cr.color_ramp.elements[1].color = (0.09, 0.038, 0.017, 1)
+cr.color_ramp.elements[0].color = (*T["wood"][0], 1)
+cr.color_ramp.elements[1].color = (*T["wood"][1], 1)
 nt.links.new(w.outputs["Fac"], cr.inputs["Fac"])
 nt.links.new(cr.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
 
@@ -156,7 +197,7 @@ for x in (-0.55, 0.55):
     o = mesh_obj("leg", bm, [M["hood"]], smooth=True, angle=0.5); o.location = (x, 0, 0.3)
 
 # under-rail light strip (the "C" peak accent)
-M["strip"] = emission_mat("strip", (1.0, 0.55, 0.15), 0.0)
+M["strip"] = emission_mat("strip", T["strip"], 0.0)
 ring("strip", stadium(A, 0.79, z=FELT_Z - 0.005), stadium(A, 0.79, z=FELT_Z - 0.02), M["strip"])
 
 # logo
@@ -174,9 +215,9 @@ text("PRIVATE  CLUB", 0.026, (0, -0.105, FELT_Z + 0.0004), M["goldprint"],
 # floor + room
 bm = bmesh.new(); bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=20)
 mesh_obj("floor", bm, [M["carpet"]])
-M["bokeh_w"] = emission_mat("bw", (1.0, 0.62, 0.30), 25)
-M["bokeh_r"] = emission_mat("br", (1.0, 0.18, 0.10), 18)
-M["bokeh_g"] = emission_mat("bg", (0.95, 0.80, 0.45), 30)
+M["bokeh_w"] = emission_mat("bw", T["bokeh"][0], 25)
+M["bokeh_r"] = emission_mat("br", T["bokeh"][3], 18)
+M["bokeh_g"] = emission_mat("bg", T["bokeh"][2], 30)
 for i in range(70):
     ang = random.uniform(0, 2 * math.pi); d = random.uniform(13.0, 15.8)
     bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=random.uniform(0.03, 0.07))
@@ -186,7 +227,7 @@ for i in range(70):
 
 
 # room shell: dark burgundy wall + ceiling so the club has edges
-M["wall"] = add_bump(mat("wall", (0.022, 0.006, 0.007), rough=0.7), 3, 0.4, 0.01)
+M["wall"] = add_bump(mat("wall", T["wall"], rough=0.7), 3, 0.4, 0.01)
 bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=False, segments=96, radius1=16, radius2=16, depth=5)
 for f in bm.faces: f.normal_flip()
 o = mesh_obj("wall", bm, [M["wall"]]); o.location = (0, 0, 2.5)
@@ -204,7 +245,7 @@ tube("hoodtrim", [(-1.15, -0.31, 0), (1.15, -0.31, 0), (1.15, 0.31, 0), (-1.15, 
      M["gold"], loc=(0, 0, 1.93))
 
 L = bpy.data.lights.new("lamp", "AREA"); L.shape = "RECTANGLE"; L.size = 2.1; L.size_y = 0.5
-L.energy = 110; L.color = (1.0, 0.80, 0.60)
+L.energy = 110; L.color = T["lamp"]
 o = link(bpy.data.objects.new("lamp", L)); o.location = (0, 0, 1.90)
 
 def spot(name, loc, target, energy, col, size=35, blend=0.6, radius=0.15):
@@ -311,7 +352,7 @@ def card(code, loc, rz=0.0, up=True, tilt=0.0):
         j = (i + 1) % n; f = bm.faces.new((bot[i], bot[j], top[j], top[i])); f.material_index = 2
     key = "card_" + code
     if key not in M: M[key] = img_mat(key, os.path.join(TEX, key + ".png"))
-    if "back" not in M: M["back"] = img_mat("back", os.path.join(TEX, "card_back.png"), rough=0.3, coat=0.3)
+    if "back" not in M: M["back"] = img_mat("back", os.path.join(TEX, f"back_{THEME}.png"), rough=0.3, coat=0.3)
     o = mesh_obj("card", bm, [M[key], M["back"], M["edge"]])
     o.location = loc
     o.rotation_euler = Euler((tilt, 0 if up else math.pi, rz), "XYZ")
@@ -386,7 +427,7 @@ if SHOT in ("allin",):
 else:
     player_stack(HERO[0] + 0.10, HERO[1] - 0.02, ["black", "gold", "red", "ivory"], [17, 12, 15, 8])
 
-hero_cards_up = SHOT in ("seat", "allin")
+hero_cards_up = SHOT in ("seat", "allin", "hero")
 card("As", (-0.035, -0.47, FELT_Z + 0.0004), 0.10, up=hero_cards_up)
 card("Ks", (-0.010, -0.475, FELT_Z + 0.004), -0.14, up=hero_cards_up, tilt=math.radians(-6))
 
@@ -408,6 +449,7 @@ SH = {
     "seat":  ((0.05, -0.88, 0.99), (-0.02, 0.05, 0.75), 28, 3.5, (-0.02, -0.47, FELT_Z)),
     "allin": ((0.72, -0.98, 0.97), (-0.02, -0.28, 0.85), 50, 2.2, (0.0, -0.29, FELT_Z + 0.06)),
     "pot":   ((0.16, -0.48, 0.815), (0.0, -0.18, 0.775), 65, 1.6, (0.0, -0.215, FELT_Z + 0.02)),
+    "hero":  ((1.55, -1.95, 1.62), (0.0, 0.04, 0.70), 29, 5.6, (0.0, -0.1, FELT_Z)),
     "wide":  ((-2.4, -2.7, 1.62), (0.0, 0.0, 0.95), 30, 4.0, (0.0, 0.0, FELT_Z)),
 }
 
@@ -428,8 +470,8 @@ def setup(name):
         o = spot("fx_rim", back, (0, -0.25, 0.85), 1600, (1.0, 0.55, 0.18), size=30, radius=0.25)
         o = spot("fx_key", (0.4, -0.9, 1.6), (0, -0.28, 0.78), 260, (1.0, 0.86, 0.7), size=22, radius=0.3)
     else:
-        bpy.data.materials["strip"].node_tree.nodes["Emission"].inputs["Strength"].default_value = 1.2
-        spot("fx_rim", back, (0, 0, 0.8), 260, (1.0, 0.72, 0.42), size=35, radius=0.3)
+        bpy.data.materials["strip"].node_tree.nodes["Emission"].inputs["Strength"].default_value = T["strip_on"]
+        spot("fx_rim", back, (0, 0, 0.8), 260, T["rim"], size=35, radius=0.3)
 
 r = sc.render; r.engine = "CYCLES"
 cy_ = sc.cycles; cy_.device = "CPU"
@@ -438,7 +480,9 @@ try: cy_.denoiser = "OPENIMAGEDENOISE"
 except Exception: pass
 cy_.max_bounces = 6; cy_.glossy_bounces = 3; cy_.transparent_max_bounces = 4
 cy_.sample_clamp_indirect = 6
-if QUAL == "final":
+if QUAL == "mid":
+    r.resolution_x, r.resolution_y = 1600, 900; cy_.samples = 128
+elif QUAL == "final":
     r.resolution_x, r.resolution_y = 1920, 1080; cy_.samples = 160
 else:
     r.resolution_x, r.resolution_y = 960, 540; cy_.samples = 48
@@ -453,7 +497,7 @@ r.image_settings.file_format = "PNG"
 shots = list(SH) if SHOT == "all" else [SHOT]
 for s in shots:
     setup(s)
-    r.filepath = os.path.join(OUT, f"{s}_{QUAL}.png")
+    r.filepath = os.path.join(OUT, f"{s}_{THEME}_{QUAL}.png")
     bpy.ops.render.render(write_still=True)
     print("RENDERED", s, flush=True)
 if QUAL == "final" or SHOT == "seat":
