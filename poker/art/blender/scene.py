@@ -9,7 +9,7 @@ TEX = os.path.join(HERE, "tex"); OUT = os.path.join(HERE, "out")
 SHOT = sys.argv[1] if len(sys.argv) > 1 else "all"
 QUAL = sys.argv[2] if len(sys.argv) > 2 else "preview"
 
-THEME = sys.argv[3] if len(sys.argv) > 3 else "emerald"
+THEME = sys.argv[3] if len(sys.argv) > 3 else "onyx"
 THEMES = {
   "emerald":  dict(felt=(0.004,0.032,0.015), leather=(0.016,0.010,0.007), lrough=0.38, lcoat=0.35,
                    wood=((0.035,0.013,0.006),(0.09,0.038,0.017)), metal=(0.95,0.66,0.30), mrough=0.22,
