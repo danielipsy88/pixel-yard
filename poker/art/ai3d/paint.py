@@ -28,7 +28,7 @@ for v in bm.verts:
             if y.index not in seen: seen.add(y.index); stack.append(y)
     parts.append(comp)
 big = max(len(c) for c in parts)
-kill = [v for c in parts if len(c) < 0.02 * big for v in c]
+kill = [v for c in parts if len(c) < 0.15 * big for v in c]
 bmesh.ops.delete(bm, geom=kill, context='VERTS'); print('parts', len(parts), 'removed', len(kill))
 bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=1, use_grid_fill=True)
 bmesh.ops.triangulate(bm, faces=bm.faces[:])
